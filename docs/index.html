@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="theme-color" content="#23352f">
+<title>Go Movers 2018 · Interactive Student Book</title>
+<link rel="stylesheet" href="./reader.css">
+<link rel="manifest" href="./manifest.webmanifest">
+<link rel="icon" href="./icon-192.png">
+<link rel="apple-touch-icon" href="./apple-touch-icon.png">
+
+</head>
+<body>
+<header class="top"><div class="top-inner"><span class="brand">Go Movers</span><span class="edition">2018 · Interactive Student Book</span></div></header>
+<nav class="bar" aria-label="Book controls"><div class="controls">
+<button class="btn primary" id="contents" type="button">Contents</button>
+<button class="btn" id="previous" type="button" aria-label="Previous page">←</button>
+<button class="btn" id="next" type="button" aria-label="Next page">→</button>
+<div class="spacer"></div>
+<details class="download-menu">
+  <summary class="btn">Download</summary>
+  <div class="download-options">
+    <a class="btn" href="./download/Go-Movers-2018.html" download="Go-Movers-2018.html">Download ebook</a>
+    <button class="btn" id="save-offline" type="button" hidden>Save app for offline use</button>
+    <button class="btn" id="install-app" type="button" hidden>Install app</button>
+    <button class="btn" id="install-help" type="button" hidden>Home screen help</button>
+    <p id="download-status" role="status"></p>
+  </div>
+</details>
+<button class="btn" id="zoom" type="button" aria-label="Zoom in" aria-pressed="false">＋<span class="zoom-label"> Zoom</span></button>
+<button class="btn mobile-check" id="check-button" type="button" hidden>Answers</button>
+<form class="jump" id="jump"><label for="page">Page</label><input id="page" type="number" min="1" required inputmode="numeric"><span id="page-count"></span></form>
+</div></nav>
+<main class="layout">
+<section class="reader" aria-labelledby="title">
+<div class="reader-heading"><h1 id="title"></h1><span id="section"></span></div>
+<div class="page-links" id="page-links"></div>
+<p class="status-error" id="page-error" role="alert" hidden>This page could not load. Reconnect and reload, or open a downloaded ebook.</p>
+<div class="surface" id="surface"><div class="paper" id="paper"></div></div>
+<nav class="bottom" aria-label="Turn the page"><button class="btn" id="previous-bottom" type="button">← Previous</button><button class="btn" id="next-bottom" type="button">Next →</button></nav>
+</section>
+<aside class="side" id="check" aria-labelledby="check-title">
+<h2 id="check-title">Check your answers</h2>
+<p id="instruction">Try first. Tap a green blank or a question button to reveal the answer. Tap again to hide it.</p>
+<div class="panel-tools"><button class="btn" id="show" type="button">Reveal page</button><button class="btn" id="hide" type="button">Hide page</button></div>
+<div id="answer-panel"></div>
+<a class="key-link" id="key-link" href="#page-96" hidden>Open the photographed key</a>
+</aside>
+</main>
+<div class="answer-pop" id="answer-pop" hidden><div aria-live="polite"><strong id="answer-label"></strong><span id="answer-value"></span></div><button class="btn" id="close-answer" type="button">Dismiss</button></div>
+<dialog id="toc" aria-labelledby="toc-title"><div class="dialog-head"><h2 id="toc-title">Contents</h2><form method="dialog"><button class="btn">Close</button></form></div><div class="toc-list" id="toc-list"></div></dialog>
+<noscript><p>This interactive ebook uses JavaScript. Open it in a browser with JavaScript enabled to read the book and reveal answers.</p></noscript>
+<script src="./downloads.js" defer></script>
+<script src="./reader.js" defer></script>
+</body>
+</html>
