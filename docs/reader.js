@@ -1,5 +1,8 @@
 async function startReader() {
-  const response = await fetch("./book-data.json");
+  const [response, listening] = await Promise.all([
+    fetch('./book-data.json'),
+    fetch('./listening.json').then(result => result.ok ? result.json() : []).catch(() => [])
+  ]);
   if (!response.ok) throw new Error("Book data could not be loaded");
   const book = await response.json();
   'use strict';
@@ -15,6 +18,7 @@ async function startReader() {
   const zoomButton = byId('zoom');
   const models = new Map();
   const revealed = new Set();
+  const players = byId('listening-players');
   let current = 1;
   let zoomed = false;
   let popped = null;
@@ -152,6 +156,112 @@ async function startReader() {
       container.append(link);
     }
   }
+  function audioTime(seconds) {
+    const whole = Math.floor(seconds);
+    return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, '0')}`;
+  }
+  function createPlayer({id, label, file}) {
+    const card = element('section', 'listening-player');
+    card.dataset.exercise = id;
+    const title = element('h3', '', label);
+    title.id = 'listening-' + id;
+    card.setAttribute('aria-labelledby', title.id);
+
+    const audio = element('audio');
+    audio.hidden = true;
+    audio.preload = 'none';
+    audio.src = file;
+    const playPause = element('button', 'btn', 'Play');
+    playPause.type = 'button';
+    playPause.setAttribute('aria-label', 'Play ' + label);
+    const replay = element('button', 'btn', 'Replay');
+    replay.type = 'button';
+    replay.setAttribute('aria-label', 'Replay ' + label);
+    const status = element('p', 'listening-error');
+    status.setAttribute('role', 'status');
+    status.hidden = true;
+    const time = element('span', 'listening-time', '0:00');
+    time.setAttribute('aria-hidden', 'true');
+    const seek = element('input', 'listening-seek');
+    seek.type = 'range';
+    seek.min = '0';
+    seek.step = 'any';
+    seek.value = '0';
+    seek.setAttribute('aria-label', 'Seek ' + label);
+
+    function showTime() {
+      const duration = Number.isFinite(audio.duration) ? audio.duration : 0;
+      const elapsed = audioTime(audio.currentTime);
+      const position = duration ? `${elapsed} / ${audioTime(duration)}` : elapsed;
+      time.textContent = position;
+      seek.disabled = duration === 0 || Boolean(audio.error);
+      seek.max = String(duration);
+      seek.value = String(audio.currentTime);
+      seek.setAttribute('aria-valuetext', position);
+    }
+    function showPlaybackState() {
+      const action = audio.paused ? 'Play' : 'Pause';
+      playPause.textContent = action;
+      playPause.setAttribute('aria-label', `${action} ${label}`);
+    }
+
+    function playbackError() {
+      status.textContent = 'Audio could not play. Check your connection, then try again.';
+      status.hidden = false;
+      showPlaybackState();
+      showTime();
+    }
+    function play(restart = false) {
+      if (audio.error) audio.load();
+      if (restart) audio.currentTime = 0;
+      audio.play().catch(error => {
+        if (error.name !== 'AbortError') playbackError();
+      });
+    }
+    for (const event of ['durationchange', 'timeupdate', 'emptied']) audio.addEventListener(event, showTime);
+    audio.addEventListener('pause', showPlaybackState);
+    audio.addEventListener('ended', showPlaybackState);
+    audio.addEventListener('error', playbackError);
+    audio.addEventListener('play', () => {
+      if (audio.paused) return;
+      for (const other of players.querySelectorAll('audio')) {
+        if (other !== audio) other.pause();
+      }
+      status.hidden = true;
+      showPlaybackState();
+    });
+    playPause.addEventListener('click', () => {
+      if (audio.paused) play();
+      else audio.pause();
+    });
+    replay.addEventListener('click', () => play(true));
+    seek.addEventListener('input', () => {
+      audio.currentTime = seek.valueAsNumber;
+      showTime();
+    });
+
+    const controls = element('div', 'listening-controls');
+    controls.append(playPause, replay, time);
+    card.append(title, audio, controls, seek, status);
+    showTime();
+    return card;
+  }
+  function renderListening(page) {
+    const exercises = listening.filter(exercise => exercise.pages.includes(page));
+    const ids = new Set(exercises.map(exercise => exercise.id));
+    for (const card of [...players.children]) {
+      if (!ids.has(card.dataset.exercise)) {
+        card.querySelector('audio').pause();
+        card.remove();
+      }
+    }
+    for (const [index, exercise] of exercises.entries()) {
+      if (players.children[index]?.dataset.exercise !== exercise.id) {
+        players.insertBefore(createPlayer(exercise), players.children[index] ?? null);
+      }
+    }
+    byId('listening').hidden = exercises.length === 0;
+  }
   function showPage(number, save) {
     if (!Number.isInteger(number) || number < 1 || number > book.pages.length) return;
     current = number;
@@ -173,6 +283,7 @@ async function startReader() {
     byId('surface').scrollLeft = 0;
     dismiss();
     renderAnswers(item);
+    renderListening(number);
     const resources = byId('page-links');
     resources.replaceChildren();
     setJumpLinks(resources, item.links);
@@ -221,7 +332,7 @@ async function startReader() {
   pageInput.addEventListener('change', () => showPage(Number(pageInput.value), true));
   window.addEventListener('popstate', event => showPage(event.state?.page ?? pageFromLocation(), false));
   document.addEventListener('keydown', event => {
-    if (dialog.open || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || event.target.closest('input,button,textarea,select')) return;
+    if (dialog.open || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || event.target.closest('input,button,textarea,select,audio')) return;
     if (event.key === 'ArrowLeft') showPage(current - 1, true);
     if (event.key === 'ArrowRight') showPage(current + 1, true);
     if (event.key === 'Escape') dismiss();

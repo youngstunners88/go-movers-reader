@@ -10,6 +10,7 @@ const read = name => readFileSync(new URL(name, root));
 const html = read('index.html').toString();
 const download = read('download/Go-Movers-2018.html').toString();
 const data = JSON.parse(read('book-data.json'));
+const listening = JSON.parse(read('listening.json'));
 const embedded = JSON.parse(download.match(/<script type="application\/json" id="book-data">([\s\S]*?)<\/script>/)[1]);
 const manifest = JSON.parse(read('manifest.webmanifest'));
 const matchPages = new Set();
@@ -53,6 +54,24 @@ for (const [i, page] of data.pages.entries()) {
 }
 assert.equal(answers, 596);
 assert.deepEqual([...matchPages], [13, 15, 41, 51, 61, 71, 82]);
+assert.equal(listening.length, 36);
+assert.equal(new Set(listening.map(exercise => exercise.id)).size, 36);
+assert.deepEqual(listening.flatMap(exercise => exercise.tracks), Array.from({length: 101}, (_, i) => i + 2));
+const expectedListeningPages = new Set(data.pages.flatMap((page, i) => page.listening ? [i + 1] : []));
+const actualListeningPages = new Set(listening.flatMap(exercise => exercise.pages));
+assert.deepEqual(actualListeningPages, expectedListeningPages);
+for (const exercise of listening) {
+  assert.equal(exercise.file, `audio/${exercise.id}.mp3`);
+  const [section, part] = exercise.label.split(' · ');
+  const group = section.startsWith('Test ') ? `Listening · ${part}` : `${part.replace('Exercise ', '')} · Listening`;
+  for (const page of exercise.pages) {
+    assert.ok(data.pages[page - 1].title.startsWith(section + ' · '));
+    assert.ok(data.pages[page - 1].groups.some(({title}) => title.startsWith(group)), `${exercise.label}, page ${page}`);
+  }
+  const audio = read(exercise.file);
+  assert.ok(audio.length > 1024 && audio.toString('ascii', 0, 3) === 'ID3', exercise.file);
+}
+assert.deepEqual(readdirSync(new URL('audio/', root)).sort(), listening.map(exercise => exercise.file.slice(6)).sort());
 assert.match(html, /Content-Security-Policy/);
 assert.match(html, /download="Go-Movers-2018.html"/);
 const inline = download.match(/<script>([\s\S]*?)<\/script>/)[1];
@@ -64,3 +83,4 @@ for (const file of [html, download, read('reader.js').toString(), read('download
   assert.doesNotMatch(file, /\b(?:gh[pousr]_[A-Za-z0-9]{25,}|github_pat_[A-Za-z0-9_]{30,})\b/);
 }
 console.log(`Audit passed for ${data.pages.length} matching web and download pages and ${answers} answer reveals.`);
+console.log(`Listening inventory passed for ${listening.length} exercises, ${actualListeningPages.size} pages, and 101 source tracks.`);

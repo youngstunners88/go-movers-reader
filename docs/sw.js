@@ -2,11 +2,14 @@
 
 const scope = self.registration.scope;
 const cachePrefix = 'go-movers-2018:' + scope + ':';
-const cacheName = cachePrefix + '3e8e5826d41c781b';
+const cacheName = cachePrefix + '7ef2b1496cf5e6df';
+const bookVersion = '729552b49b457226';
+// Reuse the original reader's saved pages while the scans are identical.
+const bookCacheName = cachePrefix + (bookVersion === '729552b49b457226' ? '3e8e5826d41c781b' : 'book:' + bookVersion);
 const entry = new URL('index.html', scope).href;
 const pagePattern = /^book\/page-\d{3}\.jpg$/;
 const core = [
-  'index.html', 'reader.css', 'reader.js', 'downloads.js', 'book-data.json',
+  'index.html', 'reader.css', 'reader.js', 'downloads.js', 'book-data.json', 'listening.json',
   'manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'apple-touch-icon.png'
 ];
 const coreUrls = new Set(core.map(name => new URL(name, scope).href));
@@ -22,7 +25,8 @@ self.addEventListener('install', event => {
 self.addEventListener('activate', event => {
   event.waitUntil((async () => {
     const keys = await caches.keys();
-    await Promise.all(keys.filter(key => key.startsWith(cachePrefix) && key !== cacheName).map(key => caches.delete(key)));
+    await Promise.all(keys.filter(key => key.startsWith(cachePrefix) && key !== cacheName && key !== bookCacheName)
+      .map(key => caches.delete(key)));
     await self.clients.claim();
   })());
 });
@@ -35,13 +39,14 @@ self.addEventListener('fetch', event => {
     event.respondWith(caches.open(cacheName).then(cache => cache.match(entry)).then(response => response || fetch(request)));
     return;
   }
-  if (!coreUrls.has(request.url) && !pagePattern.test(path)) return;
+  const isBookPage = pagePattern.test(path);
+  if (!coreUrls.has(request.url) && !isBookPage) return;
   event.respondWith((async () => {
-    const cache = await caches.open(cacheName);
+    const cache = await caches.open(isBookPage ? bookCacheName : cacheName);
     const cached = await cache.match(request);
     if (cached) return cached;
     const response = await fetch(request);
-    if (response.ok && pagePattern.test(path)) {
+    if (response.ok && isBookPage) {
       try {
         await cache.put(request, response.clone());
       } catch {
@@ -58,10 +63,10 @@ function report(message) {
   for (const listener of listeners) listener.postMessage(message);
 }
 async function saveBook() {
-  const cache = await caches.open(cacheName);
-  const metadata = await cache.match(new URL('book-data.json', scope));
+  const metadata = await caches.match(new URL('book-data.json', scope), {cacheName});
   if (!metadata) throw new Error('Missing metadata');
   const {pages} = await metadata.json();
+  const cache = await caches.open(bookCacheName);
   const urls = pages.map(page => {
     if (!pagePattern.test(page.image)) throw new Error('Unexpected book image path');
     return new URL(page.image, scope).href;

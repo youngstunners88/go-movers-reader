@@ -13,7 +13,7 @@ const prefix = '/go-movers-2018/';
 const mime = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
   '.css': 'text/css; charset=utf-8', '.json': 'application/json',
-  '.webmanifest': 'application/manifest+json', '.png': 'image/png', '.jpg': 'image/jpeg'
+  '.webmanifest': 'application/manifest+json', '.png': 'image/png', '.jpg': 'image/jpeg', '.mp3': 'audio/mpeg'
 };
 
 function serve(state) {
@@ -35,7 +35,21 @@ function serve(state) {
     }
     try {
       const bytes = await fs.readFile(file);
-      response.writeHead(200, {'Content-Type': mime[path.extname(file)], 'Cache-Control': 'no-store'});
+      const headers = {'Content-Type': mime[path.extname(file)], 'Cache-Control': 'no-store'};
+      const range = request.headers.range?.match(/^bytes=(\d+)-(\d*)$/);
+      if (path.extname(file) === '.mp3' && range) {
+        const start = Number(range[1]);
+        const end = Math.min(range[2] ? Number(range[2]) : bytes.length - 1, bytes.length - 1);
+        if (end < start) {
+          response.writeHead(416, {'Content-Range': `bytes */${bytes.length}`}).end();
+          return;
+        }
+        response.writeHead(206, {...headers, 'Accept-Ranges': 'bytes',
+          'Content-Length': end - start + 1, 'Content-Range': `bytes ${start}-${end}/${bytes.length}`});
+        response.end(bytes.subarray(start, end + 1));
+        return;
+      }
+      response.writeHead(200, headers);
       response.end(bytes);
     } catch {
       response.writeHead(404).end();
@@ -51,6 +65,50 @@ const go = async (page, number) => {
   await verifyImage(page);
 };
 
+async function listening(page, mobile = false) {
+  const tapOrClick = (locator, options) => mobile ? locator.tap(options) : locator.click(options);
+  await go(page, 40);
+  const [first, second] = await page.locator('audio[preload=none]:not([autoplay])').all();
+  assert.equal(await page.locator('audio').count(), 2);
+  assert.ok(await first.evaluate(audio => audio.paused && audio.currentTime === 0));
+  assert.ok(await second.evaluate(audio => audio.paused && audio.currentTime === 0));
+  const seek = page.getByRole('slider', {name: 'Seek Test 1 · Part 1', exact: true});
+  assert.ok(await seek.isDisabled());
+  await tapOrClick(button(page, 'Play Test 1 · Part 1'));
+  await page.waitForFunction(() => document.querySelector('audio').currentTime > 0.1);
+  await tapOrClick(button(page, 'Pause Test 1 · Part 1'));
+  assert.ok(await first.evaluate(audio => audio.paused));
+  const box = await seek.boundingBox();
+  assert.ok(box.width >= 160 && box.x >= 0 && box.x + box.width <= (mobile ? 320 : 1280));
+  await tapOrClick(seek, {position: {x: box.width * 0.7, y: box.height / 2}});
+  await page.waitForFunction(() => {
+    const audio = document.querySelector('audio');
+    const fraction = audio.currentTime / audio.duration;
+    return !audio.seeking && fraction > 0.65 && fraction < 0.75;
+  });
+  await tapOrClick(button(page, 'Replay Test 1 · Part 1'));
+  await page.waitForFunction(() => {
+    const audio = document.querySelector('audio');
+    return !audio.paused && audio.currentTime < 5;
+  });
+  await tapOrClick(button(page, 'Replay Test 1 · Part 2'));
+  await page.waitForFunction(() => {
+    const [first, second] = document.querySelectorAll('audio');
+    return first.paused && !second.paused && second.currentTime > 0.1;
+  });
+  const leaving = await second.elementHandle();
+  await tapOrClick(button(page, 'Next page'));
+  assert.ok(await leaving.evaluate(audio => audio.paused));
+  await tapOrClick(button(page, 'Replay Test 1 · Part 4'));
+  const part4 = await page.getByRole('region', {name: 'Test 1 · Part 4', exact: true}).locator('audio').elementHandle();
+  await page.waitForFunction(audio => audio.currentTime > 0.1, part4);
+  await tapOrClick(button(page, 'Next page'));
+  assert.ok(await part4.evaluate(audio => audio.isConnected && !audio.paused));
+  await tapOrClick(button(page, 'Next page'));
+  assert.ok(await part4.evaluate(audio => audio.paused));
+  console.log('Listening passed. Play/pause, replay, seek, exclusive playback, and continuation pages work.');
+}
+
 async function desktop(page, context, url, state) {
   const errors = [];
   const external = [];
@@ -60,8 +118,21 @@ async function desktop(page, context, url, state) {
     if (urlObject.protocol === 'http:' && !request.url().startsWith(url)) external.push(request.url());
     if (urlObject.protocol === 'https:') external.push(request.url());
   });
+  const savedPage = url + 'book/page-118.jpg';
+  await page.goto(savedPage);
+  await page.evaluate(async ({url, savedPage}) => {
+    const cache = await caches.open('go-movers-2018:' + url + ':3e8e5826d41c781b');
+    await cache.add(savedPage);
+  }, {url, savedPage});
   await page.goto(url);
   await verifyImage(page);
+  await page.waitForFunction(() => navigator.serviceWorker.controller);
+  state.unavailable = 'book/page-118.jpg';
+  await go(page, 118);
+  assert.equal(await page.locator('#page').inputValue(), '118');
+  state.unavailable = null;
+  await page.goBack();
+  assert.equal(await page.locator('#page').inputValue(), '1');
   const manifest = await (await context.newCDPSession(page)).send('Page.getAppManifest');
   assert.match(manifest.url, /manifest\.webmanifest$/);
   assert.deepEqual(manifest.errors.filter(error => error.critical), []);
@@ -74,6 +145,7 @@ async function desktop(page, context, url, state) {
   assert.ok(await page.locator('#answer-pop').isHidden());
   await page.goBack();
   assert.equal(await page.locator('#page').inputValue(), '1');
+  await listening(page);
 
   await page.locator('summary').click();
   const file = page.waitForEvent('download');
@@ -154,6 +226,8 @@ async function phone(page, url) {
   const download = page.waitForEvent('download');
   await page.getByRole('link', {name:'Download ebook',exact:true}).tap();
   assert.equal((await download).suggestedFilename(), 'Go-Movers-2018.html');
+  await page.locator('summary').tap();
+  await listening(page, true);
   console.log('Phone touch passed at 320 px. Matching, zoom, the download menu, and the download work.');
 }
 
